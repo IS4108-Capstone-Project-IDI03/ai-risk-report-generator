@@ -2907,3 +2907,22 @@ Rejected:
 - Live push to the phone (server-sent events): a long-lived connection costs battery, and the checklist and observations already reload on open and pull.
 
 Stories: AS-06.
+
+## 2026-11-25 — Qdrant can replace Chroma behind one switch, with Chroma kept as the default until the team agrees
+
+- (QD-01) Chroma Cloud's quotas slowed the team down: a 300-row read limit per call, 20 query vectors per call, and one database per key. Qdrant has no per-call quotas, a free cloud tier, and a light local server.
+- **One switch, `VECTOR_STORE=chroma|qdrant`,** read by both services, like `LLM_PROVIDER`. An unknown value stops the service; it never quietly uses the other store.
+- **The adapter copies Chroma's calls, not a new interface.** Every caller already used six Chroma collection calls (`get`, `query`, `upsert`, `update`, `delete`, `count`). `QdrantCollection` answers those same calls with Chroma's result shapes, so retrieval, indexing, relabelling and deletion changed one line each, and the Chroma path is untouched.
+- **Same vectors, same distances.** The migration copies Cohere's 1,024-dimension vectors as they are, so nothing is re-embedded. Both stores use cosine, and the adapter returns 1 − Qdrant's score, which is Chroma's distance, so the ranking thresholds keep their values.
+- **Filters behave as in Chroma, missing keys included.** As in Chroma 1.5.5, `$ne` and `$nin` match a passage without the key, so passages indexed before the `status` label existed stay searchable on both stores; Unconfirmed documents stay hidden by their `needs_review` status. An operator the adapter can't translate raises an error: ignoring a filter could let a withdrawn document into search.
+- **Parity measured.** On 25 questions the top 5 overlapped 91.2% (pass 90%). Where they differed, an exact search sided with Qdrant every time: Chroma Cloud's index is approximate.
+- **One adapter file in each service.** The two services are deployed separately and already each keep a `retrieval_config.py`; a test checks the two copies are identical.
+
+Rejected:
+- A new `VectorStore` interface with two adapters: every caller would change for no behaviour gain, and Chroma's calls already are the interface.
+- Re-embedding into Qdrant: costs Cohere calls and could change rankings.
+- Removing Chroma now: the default flips, and the Chroma code goes, only after the team signs off.
+
+Known limits: Chroma's numbered pages are emulated (the next page's point is remembered per filter; a page asked for out of order is found by reading from the start). The free tier has one node and no high availability; production is a separate decision.
+
+Stories: QD-01, IN-05, IN-18, RT-04.

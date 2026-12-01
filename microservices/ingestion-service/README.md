@@ -26,6 +26,42 @@ Code order in `app/worker.py` and `app/pipeline/__init__.py` (`run`):
 
 ## Folders and key files
 
+The tree below shows where the main folders and files sit; the table explains each.
+
+```text
+ingestion-service/
+├── app/
+│   ├── main.py               # FastAPI app
+│   ├── api/routes.py         # all endpoints
+│   ├── worker.py             # BullMQ worker
+│   ├── pipeline/             # chained stages
+│   │   ├── __init__.py       # run() chains the stages
+│   │   ├── redactor.py       # redact PDF before parsing
+│   │   ├── anonymiser.py     # mask chunk text after
+│   │   ├── parser.py         # Docling parse
+│   │   ├── ocr_config.py     # OCR engine choice
+│   │   ├── columns.py        # column order
+│   │   ├── chunker.py        # passages from the parse
+│   │   ├── chunking_helper/  # table, formula, picture readers
+│   │   ├── embedder.py       # Cohere embedding
+│   │   ├── indexer.py        # Chroma upsert, relabel, delete
+│   │   ├── sections.py       # report sections from fonts
+│   │   ├── progress.py       # stage progress
+│   │   └── errors.py         # error types
+│   ├── labelling/            # type, title, edition, date
+│   ├── matching.py           # copy and edition matching
+│   ├── outline.py            # outline counts
+│   ├── manual.py             # manual standard clauses
+│   ├── extract_text.py       # text from PDF, Word, email
+│   ├── privacy.py            # privacy-service client
+│   ├── usage.py              # AI-call usage
+│   ├── notifications.py      # gateway notifications
+│   ├── qdrant_collection.py  # Qdrant as a Chroma collection
+│   └── retrieval_config.py   # VECTOR_STORE switch, clients
+├── eval/                     # evaluation scripts
+└── tests/                    # pytest suite
+```
+
 | Path | Job |
 |---|---|
 | `app/main.py` | FastAPI app; warms the OCR converter in a background thread unless `PRELOAD_OCR=0` |
@@ -43,7 +79,8 @@ Code order in `app/worker.py` and `app/pipeline/__init__.py` (`run`):
 | `app/manual.py` | Clauses of a manually entered standard (IN-18) |
 | `app/extract_text.py` | Plain text from PDF, Word, email (CP-23) |
 | `app/privacy.py`, `app/usage.py`, `app/notifications.py` | privacy-service client; AI-call usage; gateway notifications |
-| `app/retrieval_config.py` | Cohere and Chroma clients, collection name (shared contract with rag-service) |
+| `app/retrieval_config.py` | Cohere, Chroma and Qdrant clients, the `VECTOR_STORE` switch (`vector_collection()`), collection name (shared contract with rag-service) |
+| `app/qdrant_collection.py` | Qdrant answering Chroma's collection calls (QD-01); identical copy in rag-service |
 | `eval/`, `tests/` | Evaluation scripts; pytest suite |
 
 ## Endpoints
@@ -68,7 +105,7 @@ Code order in `app/worker.py` and `app/pipeline/__init__.py` (`run`):
 ## Data it reads and writes
 
 - MongoDB: reads and updates `knowledge_documents` (status, `match`, `result`, `privacyMapping`); writes `ingestion_jobs` (stage log, progress, privacy counts). Schema: docs/areas/database.md.
-- Chroma: one collection, named from `CHROMA_COLLECTION`, `EMBEDDING_MODEL` and 1024 dimensions (`app/retrieval_config.py`). Writes passages and vectors, relabels, deletes.
+- Chroma or Qdrant (`VECTOR_STORE`): one collection, named from `CHROMA_COLLECTION`, `EMBEDDING_MODEL` and 1024 dimensions (`app/retrieval_config.py`). Writes passages and vectors, relabels, deletes.
 - S3: reads the original PDF. Never writes it.
 - Redis: only the BullMQ `ingestion` queue (worker).
 - Gateway: posts notifications and AI-call usage; reads each document's privacy settings.
